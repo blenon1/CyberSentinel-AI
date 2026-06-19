@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "cybersentinel-ai"
+version = "0.1.0"
+description = "Plateforme Data Engineering + IA de détection de cyberattaques en temps réel"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "CyberSentinel Team" }]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+addopts = "--cov=src/cybersentinel --cov-report=term-missing -v"
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "I", "N", "UP"]
+exclude = ["notebooks/"]
+
+[tool.black]
+line-length = 100
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+strict = false

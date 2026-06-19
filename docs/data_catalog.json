@@ -1,0 +1,75 @@
+{
+  "cicids2017_raw": {
+    "name": "cicids2017_raw",
+    "description": "Fichiers CSV bruts CICIDS2017",
+    "source": "UNB",
+    "layer": "raw",
+    "format": "csv",
+    "location": "data/raw/",
+    "contains_pii": true,
+    "pii_fields": [
+      "src_ip",
+      "dst_ip"
+    ],
+    "row_count": 0,
+    "created_at": "2026-06-19T10:03:25.708639+00:00",
+    "tags": [
+      "cicids2017",
+      "network",
+      "raw"
+    ]
+  },
+  "cicids2017_processed": {
+    "name": "cicids2017_processed",
+    "description": "Donn\u00e9es nettoy\u00e9es et valid\u00e9es",
+    "source": "ETL pipeline",
+    "layer": "processed",
+    "format": "parquet",
+    "location": "data/processed/",
+    "contains_pii": true,
+    "pii_fields": [
+      "src_ip",
+      "dst_ip"
+    ],
+    "row_count": 0,
+    "created_at": "2026-06-19T10:03:25.708646+00:00",
+    "tags": [
+      "cicids2017",
+      "clean"
+    ]
+  },
+  "mart_ml": {
+    "name": "mart_ml",
+    "description": "Features ML-ready pour entra\u00eenement",
+    "source": "Gold pipeline",
+    "layer": "gold",
+    "format": "parquet",
+    "location": "data/gold/mart_ml.parquet",
+    "contains_pii": false,
+    "pii_fields": [],
+    "row_count": 0,
+    "created_at": "2026-06-19T10:03:25.708649+00:00",
+    "tags": [
+      "ml",
+      "features",
+      "gold"
+    ]
+  },
+  "mart_business": {
+    "name": "mart_business",
+    "description": "Agr\u00e9gats horaires pour dashboard",
+    "source": "Gold pipeline",
+    "layer": "gold",
+    "format": "parquet",
+    "location": "data/gold/mart_business.parquet",
+    "contains_pii": false,
+    "pii_fields": [],
+    "row_count": 0,
+    "created_at": "2026-06-19T10:03:25.708650+00:00",
+    "tags": [
+      "business",
+      "dashboard",
+      "gold"
+    ]
+  }
+}

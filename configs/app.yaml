@@ -1,0 +1,25 @@
+app:
+  name: CyberSentinel AI
+  version: "0.1.0"
+  env: ${APP_ENV:-development}
+  log_level: ${LOG_LEVEL:-INFO}
+
+data:
+  raw_path: data/raw
+  processed_path: data/processed
+  gold_path: data/gold
+  quarantine_path: data/quarantine
+
+ingestion:
+  cicids2017_url: "https://www.unb.ca/cic/datasets/ids-2017.html"
+  simulate_interval_seconds: 1
+  batch_size: 100
+
+etl:
+  required_fields:
+    - src_ip
+    - dst_ip
+    - protocol
+    - timestamp
+  null_threshold: 0.3
+  parquet_compression: snappy

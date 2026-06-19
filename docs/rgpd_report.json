@@ -1,0 +1,141 @@
+{
+  "generated_at": "2026-06-19T10:03:25.708984+00:00",
+  "project": "CyberSentinel AI",
+  "responsable_traitement": "Équipe CyberSentinel AI",
+  "finalite": "Détection de cyberattaques en temps réel à des fins de recherche",
+  "base_legale": "Intérêt légitime (sécurité des systèmes d'information)",
+  "donnees_personnelles": [
+    {
+      "dataset": "cicids2017_raw",
+      "layer": "raw",
+      "champs_pii": [
+        "src_ip",
+        "dst_ip"
+      ],
+      "anonymisation": "SHA-256 + sel fixe avant gold"
+    },
+    {
+      "dataset": "cicids2017_processed",
+      "layer": "processed",
+      "champs_pii": [
+        "src_ip",
+        "dst_ip"
+      ],
+      "anonymisation": "SHA-256 + sel fixe avant gold"
+    }
+  ],
+  "mesures_techniques": [
+    "Pseudonymisation des adresses IP (SHA-256 + sel)",
+    "Chiffrement des données au repos (MinIO/S3 SSE)",
+    "Contrôle d'accès RBAC sur les couches de données",
+    "Journalisation de tous les accès",
+    "Politique de rétention des données définie",
+    "Données entraînement uniquement issues de CICIDS2017 (dataset public)"
+  ],
+  "politique_acces": [
+    {
+      "role": "admin",
+      "layer": "raw",
+      "read": true,
+      "write": true,
+      "delete": true
+    },
+    {
+      "role": "admin",
+      "layer": "processed",
+      "read": true,
+      "write": true,
+      "delete": true
+    },
+    {
+      "role": "admin",
+      "layer": "gold",
+      "read": true,
+      "write": true,
+      "delete": true
+    },
+    {
+      "role": "admin",
+      "layer": "quarantine",
+      "read": true,
+      "write": true,
+      "delete": true
+    },
+    {
+      "role": "admin",
+      "layer": "models",
+      "read": true,
+      "write": true,
+      "delete": true
+    },
+    {
+      "role": "data_engineer",
+      "layer": "raw",
+      "read": true,
+      "write": true,
+      "delete": false
+    },
+    {
+      "role": "data_engineer",
+      "layer": "processed",
+      "read": true,
+      "write": true,
+      "delete": false
+    },
+    {
+      "role": "data_engineer",
+      "layer": "gold",
+      "read": true,
+      "write": true,
+      "delete": false
+    },
+    {
+      "role": "data_engineer",
+      "layer": "quarantine",
+      "read": true,
+      "write": false,
+      "delete": false
+    },
+    {
+      "role": "ml_engineer",
+      "layer": "gold",
+      "read": true,
+      "write": false,
+      "delete": false
+    },
+    {
+      "role": "ml_engineer",
+      "layer": "models",
+      "read": true,
+      "write": true,
+      "delete": false
+    },
+    {
+      "role": "analyst",
+      "layer": "gold",
+      "read": true,
+      "write": false,
+      "delete": false
+    },
+    {
+      "role": "readonly",
+      "layer": "gold",
+      "read": true,
+      "write": false,
+      "delete": false
+    }
+  ],
+  "retention": {
+    "raw": "90 jours",
+    "processed": "1 an",
+    "gold": "3 ans",
+    "quarantine": "30 jours"
+  },
+  "transferts_hors_ue": "Aucun (traitement local ou AWS eu-west-3)",
+  "droits_personnes": [
+    "Droit d'accès (Art. 15 RGPD)",
+    "Droit de rectification (Art. 16)",
+    "Droit à l'effacement (Art. 17)",
+    "Droit à la portabilité (Art. 20)"
+  ]
+}

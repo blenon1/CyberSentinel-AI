@@ -1,0 +1,249 @@
+
+x-app-build: &app-build
+  build:
+    context: .
+    dockerfile: Dockerfile
+  env_file: .env
+  networks:
+    - cybersentinel-net
+  volumes:
+    - ./data:/app/data
+    - ./configs:/app/configs
+    - ./src:/app/src
+
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── Databases ──────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-cybersentinel}
+      POSTGRES_USER: ${POSTGRES_USER:-cybersentinel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cybersentinel}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init_postgres.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cybersentinel}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cybersentinel-net
+
+  mongo:
+    image: mongo:7
+    volumes:
+      - mongo_data:/data/db
+      - ./scripts/init_mongo.js:/docker-entrypoint-initdb.d/init.js
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cybersentinel-net
+
+  # ── Object Storage ─────────────────────────────────────────────────────────
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - cybersentinel-net
+
+  # ── Messaging ──────────────────────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.1
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    volumes:
+      - zookeeper_data:/var/lib/zookeeper/data
+    networks:
+      - cybersentinel-net
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.1
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    ports:
+      - "29092:29092"
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "localhost:9092"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - cybersentinel-net
+
+  # ── MLflow ────────────────────────────────────────────────────────────────
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:latest
+    command: >
+      mlflow server
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root s3://${WAREHOUSE_BUCKET:-cybersentinel-warehouse}/models
+      --host 0.0.0.0
+      --port 5000
+      --allowed-hosts "*"
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: ${MINIO_ENDPOINT:-http://minio:9000}
+      AWS_ACCESS_KEY_ID: ${MINIO_ACCESS_KEY:-minioadmin}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - mlflow_db:/mlflow
+    depends_on:
+      minio:
+        condition: service_healthy
+    ports:
+      - "5001:5000"
+    networks:
+      - cybersentinel-net
+
+  # ── Application services ──────────────────────────────────────────────────
+  fastapi:
+    <<: *app-build
+    command: uvicorn cybersentinel.api.app:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  streamlit:
+    <<: *app-build
+    command: streamlit run src/cybersentinel/dashboard/streamlit_app.py --server.port 8501 --server.address 0.0.0.0
+    depends_on:
+      - fastapi
+    ports:
+      - "8501:8501"
+
+  etl-worker:
+    <<: *app-build
+    command: python scripts/run_etl.py
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  # ── Airflow ────────────────────────────────────────────────────────────────
+  airflow-init:
+    image: apache/airflow:2.9.1-python3.11
+    entrypoint: /bin/bash
+    command: >
+      -c "airflow db init &&
+      airflow users create --username admin --password admin
+      --firstname Admin --lastname Admin --role Admin
+      --email admin@cybersentinel.local || true"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-cybersentinel}:${POSTGRES_PASSWORD:-cybersentinel}@postgres:5432/${POSTGRES_DB:-cybersentinel}
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - cybersentinel-net
+
+  airflow-webserver:
+    image: apache/airflow:2.9.1-python3.11
+    command: webserver
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-cybersentinel}:${POSTGRES_PASSWORD:-cybersentinel}@postgres:5432/${POSTGRES_DB:-cybersentinel}
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__WEBSERVER__SECRET_KEY: "cybersentinel-secret"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      PYTHONPATH: /opt/airflow/src
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./src:/opt/airflow/src
+      - ./configs:/opt/airflow/configs
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    ports:
+      - "8080:8080"
+    networks:
+      - cybersentinel-net
+
+  airflow-scheduler:
+    image: apache/airflow:2.9.1-python3.11
+    command: scheduler
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER:-cybersentinel}:${POSTGRES_PASSWORD:-cybersentinel}@postgres:5432/${POSTGRES_DB:-cybersentinel}
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      PYTHONPATH: /opt/airflow/src
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./src:/opt/airflow/src
+      - ./configs:/opt/airflow/configs
+      - airflow_logs:/opt/airflow/logs
+    depends_on:
+      airflow-init:
+        condition: service_completed_successfully
+    networks:
+      - cybersentinel-net
+
+# ─────────────────────────────────────────────────────────────────────────────
+
+volumes:
+  postgres_data:
+  mongo_data:
+  minio_data:
+  kafka_data:
+  zookeeper_data:
+  airflow_logs:
+  mlflow_db:
+
+networks:
+  cybersentinel-net:
+    driver: bridge
